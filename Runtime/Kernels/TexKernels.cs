@@ -21,6 +21,7 @@ namespace TextureGen
             switch (n.op)
             {
                 case TexOp.Constant: Constant(ref n, y0, y1); break;
+                case TexOp.Ramp: Ramp(ref n, y0, y1); break;
                 case TexOp.Noise: Noise(ref n, y0, y1); break;
                 case TexOp.Voronoi: Voronoi(ref n, y0, y1); break;
                 case TexOp.Stones: Stones(ref n, y0, y1); break;
@@ -43,6 +44,34 @@ namespace TextureGen
             float* dst = n.out0;
             int end = y1 * n.width;
             for (int i = y0 * n.width; i < end; i++) dst[i] = v;
+        }
+
+        // i0 = (cyclesX, cyclesY, triangle). Output = fraction of (u * cyclesX + v * cyclesY), from 0 to 1.
+        // With triangle, the output goes from 0 up to 1 and down to 0 in each cycle. Whole cycles tile.
+        // in0, in1 = optional warp of the position in UV units. The warp is exact: the jump of the ramp stays sharp.
+        static void Ramp(ref NodeData n, int y0, int y1)
+        {
+            int w = n.width, h = n.height;
+            float* dst = n.out0;
+            float stepX = (float)n.i0.x / w, stepY = (float)n.i0.y / h;
+            bool triangle = n.i0.z != 0;
+            float* warpX = n.in0;
+            float* warpY = n.in1;
+            float cyclesX = n.i0.x, cyclesY = n.i0.y;
+            for (int y = y0; y < y1; y++)
+            {
+                float rowPart = (y + 0.5f) * stepY;
+                float* o = dst + y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    float t = (x + 0.5f) * stepX + rowPart;
+                    int i = y * w + x;
+                    if (warpX != null) t += warpX[i] * cyclesX;
+                    if (warpY != null) t += warpY[i] * cyclesY;
+                    t -= math.floor(t);
+                    o[x] = triangle ? 1f - math.abs(2f * t - 1f) : t;
+                }
+            }
         }
 
         // f0 = (dirX, dirY, strength). Output = dot(gradient in UV units, dir) * strength.

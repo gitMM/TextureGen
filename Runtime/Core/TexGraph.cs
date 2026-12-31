@@ -191,6 +191,19 @@ namespace TextureGen
         }
 
         /// <summary>
+        /// A ramp from 0 to 1 that repeats: cyclesY = 4 gives four rows down the texture, with 0 at the top
+        /// of each row. Use both counts for a diagonal ramp. With triangle, each cycle goes up to 1 and
+        /// down to 0, so the field has no jump. Whole counts tile.
+        /// The warp fields move the position (UV units), as in Voronoi. The jump of the ramp stays sharp.
+        /// </summary>
+        public Field Ramp(int cyclesX, int cyclesY, bool triangle = false, Field warpX = default, Field warpY = default)
+        {
+            var n = Add(TexOp.Ramp, warpX, warpY);
+            n.Data.i0 = new int4(cyclesX, cyclesY, triangle ? 1 : 0, 0);
+            return Out(n);
+        }
+
+        /// <summary>
         /// Periodic gradient noise. Fbm gives values near [0, 1] with a mean of 0.5.
         /// The optional integer matrix (m00, m01, m10, m11) turns or stretches the noise and keeps it tileable.
         /// </summary>
