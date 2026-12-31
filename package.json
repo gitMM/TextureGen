@@ -1,7 +1,7 @@
 {
     "name": "com.transhuman.texturegen",
     "displayName": "TextureGen",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "unity": "6000.0",
     "description": "Generates textures from code at startup. A recipe is a graph of nodes. Burst jobs run the graph on the worker threads.",
     "dependencies": {
