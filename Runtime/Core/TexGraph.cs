@@ -55,10 +55,15 @@ namespace TextureGen
         /// <summary>Largest offset that the warp fields can contain.</summary>
         public float MaxWarp;
         /// <summary>
-        /// Exact number of stones to mark, spread apart from each other. The Id output of a marked stone is
+        /// Exact number of stones to mark for each tile of the graph, spread apart from each other. The Id output of a marked stone is
         /// its random value plus 1, so "Id above 1" selects the marked stones: missing tiles, odd bricks.
         /// </summary>
         public int MarkCount;
+        /// <summary>
+        /// More marked stones, as an exact number for the whole texture. The graph tiles do not multiply
+        /// this number: 1 gives one marked stone in the texture, also when the content repeats.
+        /// </summary>
+        public int MarkTotal;
         public int Seed;
     }
 
@@ -264,7 +269,7 @@ namespace TextureGen
         public StonesResult Stones(StoneSettings s, Field warpX = default, Field warpY = default)
         {
             var n = Add(TexOp.Stones, warpX, warpY);
-            n.Data.i0 = new int4(NextSeed(s.Seed), s.Rows * Tiles, s.MarkCount * Tiles * Tiles, 0);
+            n.Data.i0 = new int4(NextSeed(s.Seed), s.Rows * Tiles, s.MarkCount * Tiles * Tiles + s.MarkTotal, 0);
             n.Data.f0 = new float4(s.RowVariation, s.Aspect, s.AspectVariation, s.SplitChance);
             n.Data.f1 = new float4(s.Gap, s.InsetJitter, s.CornerRadius, s.CornerCut);
             n.Data.f2 = new float4(s.Range, s.MaxWarp, 0, 0);
