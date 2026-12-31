@@ -1,0 +1,11 @@
+{
+    "name": "TextureGen.Editor",
+    "rootNamespace": "TextureGen.Editor",
+    "references": [
+        "TextureGen"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}
