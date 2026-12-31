@@ -6,6 +6,7 @@ namespace TextureGen
     public enum TexOp
     {
         Constant,
+        Ramp,
         Noise,
         Voronoi,
         Stones,
