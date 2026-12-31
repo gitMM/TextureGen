@@ -7,7 +7,7 @@ TextureGen generates textures from code at startup. A recipe is a graph of nodes
 Add this line to the `dependencies` in `Packages/manifest.json`:
 
 ```json
-"com.transhuman.texturegen": "ssh://gitea@gitea.thd.vg/MM/texturegen.git#v0.3.1"
+"com.transhuman.texturegen": "ssh://gitea@gitea.thd.vg/MM/texturegen.git#v0.3.2"
 ```
 
 ## Recipes
