@@ -5,6 +5,38 @@ namespace TextureGen
 {
     public static unsafe partial class TexKernels
     {
+        // Draws up to four round dots at given positions. Where dots overlap, the largest value stays.
+        // in0 = canvas. f0 to f3 = (x, y, diameter, value) of each dot in UV units. A diameter of 0 = no dot.
+        // i0.x = the bits of the edge softness in pixels.
+        static void Dots(ref NodeData n, int y0, int y1)
+        {
+            int w = n.width, h = n.height;
+            float* dst = n.out0;
+            for (int i = y0 * w; i < y1 * w; i++) dst[i] = n.in0[i];
+            float soft = max(asfloat(n.i0.x), 0.5f);
+            float4x4 dots = float4x4(n.f0, n.f1, n.f2, n.f3);
+            for (int k = 0; k < 4; k++)
+            {
+                float4 dot = dots[k];
+                if (dot.z <= 0f) continue;
+                float cx = dot.x * w, cy = dot.y * h, radius = dot.z * w * 0.5f;
+                int reach = (int)ceil(radius + soft);
+                for (int dy = -reach; dy <= reach; dy++)
+                {
+                    int py = (int)floor(cy) + dy, y = TexHash.Mod(py, h);
+                    if (y < y0 || y >= y1) continue;
+                    for (int dx = -reach; dx <= reach; dx++)
+                    {
+                        int px = (int)floor(cx) + dx;
+                        float d = length(float2(px + 0.5f - cx, py + 0.5f - cy)) - radius;
+                        float v = dot.w * saturate(0.5f - d / soft);
+                        int i = y * w + TexHash.Mod(px, w);
+                        dst[i] = max(dst[i], v);
+                    }
+                }
+            }
+        }
+
         // Paints brush strokes on a copy of the canvas. Each stroke is a rectangle or an ellipse
         // with one flat value. The value comes from the source field at the stroke center.
         // in0 = canvas, in1 = optional value source (default: canvas), in2 = optional mask.

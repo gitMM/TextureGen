@@ -20,6 +20,8 @@ namespace TextureGen
         KuwaharaApply,
         Paint,
         Pack,
+        Clouds,
+        Dots,
     }
 
     public enum NoiseMode
