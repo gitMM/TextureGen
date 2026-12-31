@@ -56,12 +56,14 @@ namespace TextureGen
         public float MaxWarp;
         /// <summary>
         /// Exact number of stones to mark for each tile of the graph, spread apart from each other. The Id output of a marked stone is
-        /// its random value plus 1, so "Id above 1" selects the marked stones: missing tiles, odd bricks.
+        /// its random value plus 1 + k for mark number k (0, 1, 2, ...). "Id above 1" selects all marked
+        /// stones (missing tiles); "Id from 1 to 2" selects the first mark, "from 2 to 3" the second.
         /// </summary>
         public int MarkCount;
         /// <summary>
         /// More marked stones, as an exact number for the whole texture. The graph tiles do not multiply
         /// this number: 1 gives one marked stone in the texture, also when the content repeats.
+        /// These marks come after the marks of MarkCount in the numbering.
         /// </summary>
         public int MarkTotal;
         public int Seed;

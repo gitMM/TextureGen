@@ -27,7 +27,7 @@ namespace TextureGen
         // f2 = (range, maxWarp)
         // in0/in1 = optional offset in UV units. It makes the outlines irregular.
         // out0 = signed distance to the nearest stone in UV units (negative in a stone, at most range).
-        // out1 = random value of the nearest stone, from 0 to 1. A marked stone has this value plus 1.
+        // out1 = random value of the nearest stone, from 0 to 1. Marked stone k has this value plus 1 + k.
         static void Stones(ref NodeData n, int y0, int y1)
         {
             int w = n.width, h = n.height;
@@ -180,7 +180,8 @@ namespace TextureGen
                 }
                 if (best < 0) break;
                 chosen[k] = best;
-                stones[best].id += 1f;
+                // Mark k has the value 1 + k plus its random value, so a recipe can tell the marks apart.
+                stones[best].id += 1f + k;
             }
         }
 
