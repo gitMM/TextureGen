@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Renders the TextureGen recipes to PNG files without Unity. Unity ignores this folder (the name ends with ~). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <Optimize>true</Optimize>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../Runtime/Core/**/*.cs" />
+    <Compile Include="../Runtime/Kernels/**/*.cs" />
+    <!-- The recipes of the project. They are not part of the library. -->
+    <Compile Condition="'$(RecipesDir)' != ''" Include="$(RecipesDir)/**/*.cs" />
+    <Reference Include="Unity.Mathematics">
+      <HintPath>$(UnityProject)/Library/ScriptAssemblies/Unity.Mathematics.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckFolders" BeforeTargets="ResolveAssemblyReferences;CoreCompile">
+    <Error Condition="'$(UnityProject)' == ''" Text="Set the Unity project folder: -p:UnityProject=..." />
+    <Error Condition="'$(RecipesDir)' == ''" Text="Set the recipe folder: -p:RecipesDir=..." />
+  </Target>
+</Project>
