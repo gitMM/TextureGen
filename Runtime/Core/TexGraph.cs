@@ -69,6 +69,31 @@ namespace TextureGen
         public int Seed;
     }
 
+    public struct CloudsResult
+    {
+        /// <summary>1 in a cloud, 0 in the clear sky, and values between them in thin cloud.</summary>
+        public Field Coverage;
+        /// <summary>0 at the shaded base of a cloud, 1 at its lit tops. 0 in the clear sky.</summary>
+        public Field Light;
+    }
+
+    /// <summary>Settings of the clouds node. All lengths are in UV units.</summary>
+    public struct CloudSettings
+    {
+        public int LargeCount, SmallCount;
+        public float LargeWidthMin, LargeWidthMax;
+        public float SmallWidthMin, SmallWidthMax;
+        /// <summary>Mean cloud height divided by the cloud width.</summary>
+        public float Height;
+        /// <summary>Round puffs in each paint pass of a large cloud. Small clouds use a fifth of them.</summary>
+        public int Puffs;
+        /// <summary>Edge softness of the puffs in pixels at a width of 1024.</summary>
+        public float Softness;
+        /// <summary>Largest slope of the cloud base, up or down.</summary>
+        public float Slope;
+        public int Seed;
+    }
+
     /// <summary>Settings of the brush stroke node. All lengths are in UV units.</summary>
     public struct PaintSettings
     {
@@ -278,6 +303,20 @@ namespace TextureGen
             return new StonesResult { Distance = Out(n, 0), Id = Out(n, 1) };
         }
 
+        /// <summary>
+        /// Heaps of round puffs with a level base and lit tops, spread apart from each other.
+        /// Mix the sky with cloud colors: Light selects the color, Coverage is the mask.
+        /// </summary>
+        public CloudsResult Clouds(CloudSettings s)
+        {
+            var n = Add(TexOp.Clouds);
+            int area = Tiles * Tiles;
+            n.Data.i0 = new int4(NextSeed(s.Seed), s.LargeCount * area, s.SmallCount * area, s.Puffs);
+            n.Data.f0 = new float4(s.LargeWidthMin, s.LargeWidthMax, s.SmallWidthMin, s.SmallWidthMax);
+            n.Data.f1 = new float4(s.Height, s.Softness * Width / (1024f * Tiles), s.Slope, 0);
+            return new CloudsResult { Coverage = Out(n, 0), Light = Out(n, 1) };
+        }
+
         // ---- Filters ----
 
         /// <summary>
@@ -370,6 +409,27 @@ namespace TextureGen
             n.Data.f2 = new float4(p.SampleWeight, p.Value, p.ValueJitter, p.MaskMin);
             n.Data.f3 = new float4(p.Softness * Width / (1024f * Tiles), p.Bristle, p.ValueBias, p.MaskMax);
             return Out(n);
+        }
+
+        /// <summary>
+        /// Draws round dots at given positions on a copy of the canvas. Each dot is (x, y, diameter, value)
+        /// in UV units of the whole texture: the graph tiles do not repeat the dots.
+        /// Where dots overlap, the largest value stays. The softness is in pixels at a width of 1024.
+        /// </summary>
+        public Field Dots(Field canvas, IReadOnlyList<float4> dots, float softness = 1.5f)
+        {
+            Field f = canvas;
+            for (int i = 0; i < dots.Count; i += 4)
+            {
+                var n = Add(TexOp.Dots, f);
+                n.Data.i0 = new int4(math.asint(softness * Width / (1024f * Tiles)), 0, 0, 0);
+                n.Data.f0 = dots[i];
+                n.Data.f1 = i + 1 < dots.Count ? dots[i + 1] : default;
+                n.Data.f2 = i + 2 < dots.Count ? dots[i + 2] : default;
+                n.Data.f3 = i + 3 < dots.Count ? dots[i + 3] : default;
+                f = Out(n);
+            }
+            return f;
         }
 
         // ---- Outputs ----

@@ -34,6 +34,8 @@ namespace TextureGen
                 case TexOp.KuwaharaBuild: KuwaharaBuild(ref n); break;
                 case TexOp.KuwaharaApply: KuwaharaApply(ref n, y0, y1); break;
                 case TexOp.Paint: Paint(ref n, y0, y1); break;
+                case TexOp.Clouds: Clouds(ref n, y0, y1); break;
+                case TexOp.Dots: Dots(ref n, y0, y1); break;
                 case TexOp.Pack: Pack(ref n, y0, y1); break;
             }
         }
