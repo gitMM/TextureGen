@@ -17,17 +17,17 @@ namespace TextureGen
             public float4 planeOffset;
         }
 
-        const int MaxStones = 512;
-        const int MaxRowStones = 64;
+        const int MaxStones = 2048;
+        const int MaxRowStones = 128;
 
         // Coursed rubble masonry: rows of stones with different heights and widths.
-        // i0 = (seed, rows)
+        // i0 = (seed, rows, markCount)
         // f0 = (rowVariation, aspect, aspectVariation, splitChance)
         // f1 = (gap, insetJitter, cornerRadius, cornerCut)
         // f2 = (range, maxWarp)
         // in0/in1 = optional offset in UV units. It makes the outlines irregular.
         // out0 = signed distance to the nearest stone in UV units (negative in a stone, at most range).
-        // out1 = random value of the nearest stone.
+        // out1 = random value of the nearest stone, from 0 to 1. A marked stone has this value plus 1.
         static void Stones(ref NodeData n, int y0, int y1)
         {
             int w = n.width, h = n.height;
@@ -142,7 +142,46 @@ namespace TextureGen
                 }
                 y += hgt;
             }
+            MarkStones(ref n, stones, count);
             return count;
+        }
+
+        const int MaxMarks = 256;
+
+        // Marks an exact number of stones and spreads them: each mark is the best of some random
+        // candidates, the one that is farthest from the marks before it. The distance wraps at the borders.
+        static void MarkStones(ref NodeData n, Stone* stones, int count)
+        {
+            int marks = min(n.i0.z, min(count, MaxMarks));
+            if (marks <= 0) return;
+
+            var pick = new TexRng(TexHash.Hash((uint)n.i0.x ^ 0x51ED270BU));
+            int* chosen = stackalloc int[MaxMarks];
+            for (int k = 0; k < marks; k++)
+            {
+                int best = -1;
+                float bestDistance = -1f;
+                for (int attempt = 0; attempt < 24; attempt++)
+                {
+                    int candidate = min((int)(pick.Next() * count), count - 1);
+                    if (stones[candidate].id >= 1f) continue;
+                    float nearest = 1e9f;
+                    for (int j = 0; j < k; j++)
+                    {
+                        float2 d = abs(stones[candidate].center - stones[chosen[j]].center);
+                        d = min(d, 1f - d);
+                        nearest = min(nearest, length(d));
+                    }
+                    if (nearest > bestDistance)
+                    {
+                        bestDistance = nearest;
+                        best = candidate;
+                    }
+                }
+                if (best < 0) break;
+                chosen[k] = best;
+                stones[best].id += 1f;
+            }
         }
 
         static void AddStone(ref NodeData n, Stone* stones, ref int count, ref TexRng rng, float x, float y, float w, float h)

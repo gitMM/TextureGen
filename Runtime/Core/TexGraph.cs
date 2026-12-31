@@ -54,6 +54,11 @@ namespace TextureGen
         public float Range;
         /// <summary>Largest offset that the warp fields can contain.</summary>
         public float MaxWarp;
+        /// <summary>
+        /// Exact number of stones to mark, spread apart from each other. The Id output of a marked stone is
+        /// its random value plus 1, so "Id above 1" selects the marked stones: missing tiles, odd bricks.
+        /// </summary>
+        public int MarkCount;
         public int Seed;
     }
 
@@ -133,15 +138,27 @@ namespace TextureGen
         uint seedCounter;
         bool compiled;
 
-        public TexGraph(int size, int seed = 1) : this(size, size, seed) { }
+        public TexGraph(int size, int seed = 1, int tiles = 1) : this(size, size, seed, tiles) { }
 
-        public TexGraph(int width, int height, int seed)
+        public TexGraph(int width, int height, int seed, int tiles = 1)
         {
             Width = width;
             Height = height;
+            Tiles = Math.Max(1, tiles);
             graphSeed = TexHash.Hash((uint)seed);
             seedCounter = graphSeed;
         }
+
+        /// <summary>
+        /// How many times the recipe content repeats in each direction, with different random details in
+        /// each repeat. 2 gives a texture that covers four times the surface before it repeats. The nodes
+        /// multiply their counts (noise periods, cells, rows, cycles, strokes) with this number. Give all
+        /// lengths in units of <see cref="Pixel"/>, and the look of the content stays the same.
+        /// </summary>
+        public readonly int Tiles;
+
+        /// <summary>One pixel of the content at its tuned width of 1024, in UV units: 1 / (1024 * Tiles).</summary>
+        public float Pixel => 1f / (1024f * Tiles);
 
         /// <summary>Converts pixels at a width of 1024 to UV units.</summary>
         public static float Px(float pixels) => pixels / 1024f;
@@ -199,7 +216,7 @@ namespace TextureGen
         public Field Ramp(int cyclesX, int cyclesY, bool triangle = false, Field warpX = default, Field warpY = default)
         {
             var n = Add(TexOp.Ramp, warpX, warpY);
-            n.Data.i0 = new int4(cyclesX, cyclesY, triangle ? 1 : 0, 0);
+            n.Data.i0 = new int4(cyclesX * Tiles, cyclesY * Tiles, triangle ? 1 : 0, 0);
             return Out(n);
         }
 
@@ -211,7 +228,7 @@ namespace TextureGen
             int periodY = 0, int4? matrix = null, int seed = 0)
         {
             var n = Add(TexOp.Noise);
-            n.Data.i0 = new int4(NextSeed(seed), period, periodY > 0 ? periodY : period, octaves);
+            n.Data.i0 = new int4(NextSeed(seed), period * Tiles, (periodY > 0 ? periodY : period) * Tiles, octaves);
             n.Data.i1 = matrix ?? new int4(1, 0, 0, 1);
             n.Data.f0 = new float4(gain, (int)mode, 0, 0);
             return Out(n);
@@ -233,7 +250,7 @@ namespace TextureGen
             bool stretch = false, bool plane = false)
         {
             var n = Add(TexOp.Voronoi, warpX, warpY);
-            n.Data.i0 = new int4(NextSeed(seed), cellsX, cellsY, search);
+            n.Data.i0 = new int4(NextSeed(seed), cellsX * Tiles, cellsY * Tiles, search);
             n.Data.i1 = matrix ?? new int4(1, 0, 0, 1);
             n.Data.f0 = new float4(jitter, stretch ? 1 : 0, plane ? 1 : 0, 0);
             var r = new VoronoiResult();
@@ -247,7 +264,7 @@ namespace TextureGen
         public StonesResult Stones(StoneSettings s, Field warpX = default, Field warpY = default)
         {
             var n = Add(TexOp.Stones, warpX, warpY);
-            n.Data.i0 = new int4(NextSeed(s.Seed), s.Rows, 0, 0);
+            n.Data.i0 = new int4(NextSeed(s.Seed), s.Rows * Tiles, s.MarkCount * Tiles * Tiles, 0);
             n.Data.f0 = new float4(s.RowVariation, s.Aspect, s.AspectVariation, s.SplitChance);
             n.Data.f1 = new float4(s.Gap, s.InsetJitter, s.CornerRadius, s.CornerCut);
             n.Data.f2 = new float4(s.Range, s.MaxWarp, 0, 0);
@@ -340,11 +357,11 @@ namespace TextureGen
         {
             var n = Add(TexOp.Paint, canvas, source, mask);
             // The stroke count is for a square texture; the sizes are relative, so the count does not change with the size.
-            n.Data.i0 = new int4(NextSeed(p.Seed), p.Count, p.Ellipse ? 1 : 0, 0);
+            n.Data.i0 = new int4(NextSeed(p.Seed), p.Count * Tiles * Tiles, p.Ellipse ? 1 : 0, 0);
             n.Data.f0 = new float4(p.LengthMin, p.LengthMax, p.WidthMin, p.WidthMax);
             n.Data.f1 = new float4(math.radians(p.Angle), math.radians(p.AngleSpread), p.AlphaMin, p.AlphaMax);
             n.Data.f2 = new float4(p.SampleWeight, p.Value, p.ValueJitter, p.MaskMin);
-            n.Data.f3 = new float4(p.Softness * Width / 1024f, p.Bristle, p.ValueBias, p.MaskMax);
+            n.Data.f3 = new float4(p.Softness * Width / (1024f * Tiles), p.Bristle, p.ValueBias, p.MaskMax);
             return Out(n);
         }
 
