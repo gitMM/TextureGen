@@ -121,8 +121,69 @@ namespace TextureGen
 
         const int MaxOctaves = 12;
 
-        // The same noise for the usual case without a matrix. It gives the same values as the general loop,
-        // but it calculates the row part of each hash one time for a row and uses no integer division.
+        // One octave for four scanlines, one scanline per SIMD lane. All four lanes cross
+        // a cell boundary at the same x. Only then do we need to hash the corners again.
+        struct NoiseRows
+        {
+            readonly float4 ty, fadeY;
+            readonly uint4 top, bottom;
+            int cell;
+            GradientColumn left, right;
+
+            public NoiseRows(float4 fy, int period, uint seed)
+            {
+                float4 fly = floor(fy);
+                ty = fy - fly;
+                fadeY = ty * ty * ty * (ty * (ty * 6f - 15f) + 10f);
+                int4 iy = (int4)fly;
+                int4 iy1 = select(iy + 1, 0, iy + 1 == period);
+                top = HashRows((uint4)iy * 0x85EBCA77U ^ seed);
+                bottom = HashRows((uint4)iy1 * 0x85EBCA77U ^ seed);
+                cell = -1;
+                left = right = default;
+            }
+
+            public float4 Sample(float fx, int period)
+            {
+                float flx = floor(fx);
+                float tx = fx - flx;
+                int ix = (int)flx;
+                if (cell != ix)
+                {
+                    int ix1 = ix + 1 == period ? 0 : ix + 1;
+                    left = new GradientColumn((uint)ix, top, bottom, ty);
+                    right = new GradientColumn((uint)ix1, top, bottom, ty);
+                    cell = ix;
+                }
+                float fadeX = tx * tx * tx * (tx * (tx * 6f - 15f) + 10f);
+                float4 a = left.topX * tx + left.topY;
+                float4 b = right.topX * (tx - 1f) + right.topY;
+                float4 c = left.bottomX * tx + left.bottomY;
+                float4 d = right.bottomX * (tx - 1f) + right.bottomY;
+                return lerp(lerp(a, b, fadeX), lerp(c, d, fadeX), fadeY) * 1.6f;
+            }
+        }
+
+        // The vertical part of each dot product is constant across the cell.
+        struct GradientColumn
+        {
+            public float4 topX, topY, bottomX, bottomY;
+
+            public GradientColumn(uint x, uint4 top, uint4 bottom, float4 ty)
+            {
+                uint hx = x * 0x9E3779B1U;
+                uint4 a = HashRows(top ^ hx);
+                uint4 b = HashRows(bottom ^ hx);
+                topX = (float4)(a & 0xffffu) * (2f / 65535f) - 1f;
+                topY = ((float4)(a >> 16) * (2f / 65535f) - 1f) * ty;
+                bottomX = (float4)(b & 0xffffu) * (2f / 65535f) - 1f;
+                bottomY = ((float4)(b >> 16) * (2f / 65535f) - 1f) * (ty - 1f);
+            }
+        }
+
+        static uint4 HashRows(uint4 v) =>
+            new uint4(TexHash.Hash(v.x), TexHash.Hash(v.y), TexHash.Hash(v.z), TexHash.Hash(v.w));
+
         static void NoiseStraight(ref NodeData n, int y0, int y1, float invNorm)
         {
             int w = n.width, h = n.height;
@@ -130,56 +191,39 @@ namespace TextureGen
             int px = n.i0.y, py = n.i0.z, octaves = min(n.i0.w, MaxOctaves);
             float gain = n.f0.x;
             int mode = (int)n.f0.y;
-            float* rowT = stackalloc float[MaxOctaves];
-            float* rowFade = stackalloc float[MaxOctaves];
-            uint* rowHashA = stackalloc uint[MaxOctaves];
-            uint* rowHashB = stackalloc uint[MaxOctaves];
-            for (int y = y0; y < y1; y++)
+            NoiseRows* rows = stackalloc NoiseRows[MaxOctaves];
+            for (int y = y0; y < y1; y += 4)
             {
-                float v = (y + 0.5f) / h;
-                float fy = v * py;
+                float4 fy = (new float4(y, y + 1, y + 2, y + 3) + 0.5f) / h * py;
                 int ppy = py;
                 for (int o = 0; o < octaves; o++)
                 {
-                    float fly = floor(fy);
-                    float ty = fy - fly;
-                    int iy = (int)fly;
-                    int iy1 = iy + 1 == ppy ? 0 : iy + 1;
-                    uint octaveSeed = seed + (uint)o * 131u;
-                    rowT[o] = ty;
-                    rowFade[o] = ty * ty * ty * (ty * (ty * 6f - 15f) + 10f);
-                    rowHashA[o] = TexHash.Hash((uint)iy * 0x85EBCA77U ^ octaveSeed);
-                    rowHashB[o] = TexHash.Hash((uint)iy1 * 0x85EBCA77U ^ octaveSeed);
+                    rows[o] = new NoiseRows(fy, ppy, seed + (uint)o * 131u);
                     fy *= 2f; ppy *= 2;
                 }
 
                 float* dst = n.out0 + y * w;
                 for (int x = 0; x < w; x++)
                 {
-                    float u = (x + 0.5f) / w;
-                    float fx = u * px;
+                    float fx = ((x + 0.5f) / w) * px;
                     int ppx = px;
-                    float sum = 0f, amp = 1f;
+                    float4 sum = 0f;
+                    float amp = 1f;
                     for (int o = 0; o < octaves; o++)
                     {
-                        float flx = floor(fx);
-                        float tx = fx - flx, ty = rowT[o];
-                        int ix = (int)flx;
-                        int ix1 = ix + 1 == ppx ? 0 : ix + 1;
-                        uint hx0 = (uint)ix * 0x9E3779B1U, hx1 = (uint)ix1 * 0x9E3779B1U;
-                        float fade = tx * tx * tx * (tx * (tx * 6f - 15f) + 10f);
-                        float a = Corner(TexHash.Hash(hx0 ^ rowHashA[o]), tx, ty);
-                        float b = Corner(TexHash.Hash(hx1 ^ rowHashA[o]), tx - 1f, ty);
-                        float c = Corner(TexHash.Hash(hx0 ^ rowHashB[o]), tx, ty - 1f);
-                        float d = Corner(TexHash.Hash(hx1 ^ rowHashB[o]), tx - 1f, ty - 1f);
-                        float g = lerp(lerp(a, b, fade), lerp(c, d, fade), rowFade[o]) * 1.6f;
+                        float4 g = rows[o].Sample(fx, ppx);
                         if (mode == 1) { g = 1f - abs(g); g *= g; }
                         else if (mode == 2) g = abs(g);
                         sum += amp * g;
                         amp *= gain;
                         fx *= 2f; ppx *= 2;
                     }
-                    dst[x] = mode == 0 ? 0.5f + 0.5f * sum * invNorm : sum * invNorm;
+                    float4 value = mode == 0 ? 0.5f + 0.5f * sum * invNorm : sum * invNorm;
+                    // A job band may end with fewer than four rows. Never write into the next band.
+                    dst[x] = value.x;
+                    if (y + 1 < y1) dst[w + x] = value.y;
+                    if (y + 2 < y1) dst[2 * w + x] = value.z;
+                    if (y + 3 < y1) dst[3 * w + x] = value.w;
                 }
             }
         }
