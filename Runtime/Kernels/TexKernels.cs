@@ -26,6 +26,7 @@ namespace TextureGen
                 case TexOp.Voronoi: Voronoi(ref n, y0, y1); break;
                 case TexOp.Stones: Stones(ref n, y0, y1); break;
                 case TexOp.Light: Light(ref n, y0, y1); break;
+                case TexOp.Normal: Normal(ref n, y0, y1); break;
                 case TexOp.Blend: Blend(ref n, y0, y1); break;
                 case TexOp.Remap: Remap(ref n, y0, y1); break;
                 case TexOp.Warp: Warp(ref n, y0, y1); break;
@@ -95,6 +96,36 @@ namespace TextureGen
                     int xl = x == 0 ? w - 1 : x - 1;
                     int xr = x == w - 1 ? 0 : x + 1;
                     o[x] = (row[xr] - row[xl]) * sx + (down[x] - up[x]) * sy;
+                }
+            }
+        }
+
+        // i0.x = radius in pixels, f0.x = strength. out0, out1, out2 = unit normal. Y is up, and row 0 is the top row.
+        static void Normal(ref NodeData n, int y0, int y1)
+        {
+            int w = n.width, h = n.height;
+            int rx = clamp(n.i0.x, 1, max(1, w / 2)), ry = clamp(n.i0.x, 1, max(1, h / 2));
+            float* src = n.in0;
+            float sx = n.f0.x * 0.5f * w / rx;
+            float sy = n.f0.x * 0.5f * h / ry;
+            for (int y = y0; y < y1; y++)
+            {
+                float* row = src + y * w;
+                float* up = src + (y < ry ? y - ry + h : y - ry) * w;
+                float* down = src + (y + ry >= h ? y + ry - h : y + ry) * w;
+                float* ox = n.out0 + y * w;
+                float* oy = n.out1 + y * w;
+                float* oz = n.out2 + y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    int xl = x < rx ? x - rx + w : x - rx;
+                    int xr = x + rx >= w ? x + rx - w : x + rx;
+                    float dx = (row[xl] - row[xr]) * sx;
+                    float dy = (down[x] - up[x]) * sy;
+                    float z = 1f / sqrt(1f + dx * dx + dy * dy);
+                    ox[x] = dx * z;
+                    oy[x] = dy * z;
+                    oz[x] = z;
                 }
             }
         }
@@ -176,7 +207,7 @@ namespace TextureGen
             }
         }
 
-        // Writes 8-bit pixels. out0 = byte destination. i0 = (channels 1 or 4, flipY).
+        // Writes 8-bit pixels. out0 = byte destination. i0 = (channels 1 or 4, flipY, PackMode).
         // in0 = red or grey, in1 = green, in2 = blue, in3 = alpha. Absent inputs use grey and alpha 1.
         static void Pack(ref NodeData n, int y0, int y1)
         {
@@ -188,6 +219,7 @@ namespace TextureGen
             float* g = n.in1 != null ? n.in1 : r;
             float* b = n.in2 != null ? n.in2 : r;
             float* a = n.in3;
+            var mode = (PackMode)n.i0.z;
             for (int y = y0; y < y1; y++)
             {
                 int srcRow = y * w;
@@ -195,6 +227,18 @@ namespace TextureGen
                 if (channels == 1)
                 {
                     for (int x = 0; x < w; x++) o[x] = ToByte(r[srcRow + x]);
+                }
+                else if (mode != PackMode.Color)
+                {
+                    bool tone = mode == PackMode.ToneAndNormal;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = srcRow + x;
+                        o[x * 4] = ToByte(tone ? r[i] : r[i] * 0.5f + 0.5f);
+                        o[x * 4 + 1] = tone ? NormalToSrgbByte(g[i]) : ToByte(g[i] * 0.5f + 0.5f);
+                        o[x * 4 + 2] = tone ? NormalToSrgbByte(b[i]) : ToByte(b[i] * 0.5f + 0.5f);
+                        o[x * 4 + 3] = 255;
+                    }
                 }
                 else
                 {
@@ -215,8 +259,34 @@ namespace TextureGen
             return (byte)(saturate(v) * 255f + 0.5f);
         }
 
-        /// <summary>Makes the next mip level with a 2x2 box filter.</summary>
-        public static void MipDown(byte* src, byte* dst, int srcWidth, int srcHeight, int channels)
+        /// <summary>
+        /// The linear value of a zero normal component in a tone and normal texture. It is exactly the sRGB
+        /// byte 188, so a flat surface gives a zero normal without a rounding error.
+        /// </summary>
+        public const float FlatNormal = 0.5028865f;
+
+        static byte NormalToSrgbByte(float v)
+        {
+            return LinearToSrgbByte(v * 0.5f + FlatNormal);
+        }
+
+        static byte LinearToSrgbByte(float v)
+        {
+            return ToByte(v <= 0.0031308f ? v * 12.92f : 1.055f * pow(v, 1f / 2.4f) - 0.055f);
+        }
+
+        // A close approximation (the error is below 0.002) without a power function.
+        static float SrgbByteToLinear(byte v)
+        {
+            float c = v * (1f / 255f);
+            return c * (c * (c * 0.305306011f + 0.682171111f) + 0.012522878f);
+        }
+
+        /// <summary>
+        /// Makes the next mip level with a 2x2 box filter. With normals, green and blue are normal components
+        /// in sRGB code: their mean is calculated from the linear values, so opposite slopes cancel out.
+        /// </summary>
+        public static void MipDown(byte* src, byte* dst, int srcWidth, int srcHeight, int channels, bool normals = false)
         {
             int dw = max(1, srcWidth >> 1), dh = max(1, srcHeight >> 1);
             for (int y = 0; y < dh; y++)
@@ -227,6 +297,13 @@ namespace TextureGen
                     int xa = min(x * 2, srcWidth - 1), xb = min(x * 2 + 1, srcWidth - 1);
                     for (int c = 0; c < channels; c++)
                     {
+                        if (normals && (c == 1 || c == 2))
+                        {
+                            float linear = SrgbByteToLinear(src[(ya * srcWidth + xa) * channels + c]) + SrgbByteToLinear(src[(ya * srcWidth + xb) * channels + c])
+                                         + SrgbByteToLinear(src[(yb * srcWidth + xa) * channels + c]) + SrgbByteToLinear(src[(yb * srcWidth + xb) * channels + c]);
+                            dst[(y * dw + x) * channels + c] = LinearToSrgbByte(linear * 0.25f);
+                            continue;
+                        }
                         int sum = src[(ya * srcWidth + xa) * channels + c] + src[(ya * srcWidth + xb) * channels + c]
                                 + src[(yb * srcWidth + xa) * channels + c] + src[(yb * srcWidth + xb) * channels + c];
                         dst[(y * dw + x) * channels + c] = (byte)((sum + 2) >> 2);

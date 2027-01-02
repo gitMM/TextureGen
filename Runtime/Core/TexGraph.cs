@@ -35,6 +35,13 @@ namespace TextureGen
         public Field Id;
     }
 
+    /// <summary>The unit normal of a height field. X points right, Y points up in the texture, Z points out of it.</summary>
+    public struct NormalResult
+    {
+        public Field X, Y, Z;
+        public bool IsValid => X.IsValid && Y.IsValid;
+    }
+
     /// <summary>Settings of the masonry layout. All lengths are in UV units (1 = texture width).</summary>
     public struct StoneSettings
     {
@@ -136,6 +143,8 @@ namespace TextureGen
     {
         public string Name;
         public OutputFormat Format;
+        /// <summary>The bytes are data, not sRGB colors. True for grey textures and for normal maps.</summary>
+        public bool Linear;
         public int NodeIndex;
     }
 
@@ -331,6 +340,20 @@ namespace TextureGen
             return Out(n);
         }
 
+        /// <summary>
+        /// The normal of a height field, for a normal map. As in <see cref="Light"/>, a ramp from 0 to 1 across
+        /// <paramref name="rampWidth"/> is a slope of 45 degrees: a larger width gives a stronger normal.
+        /// The slope is the mean slope across 2 * <paramref name="radius"/> (UV units, 0 = one pixel). If only a
+        /// small mip level is used, half a pixel of that level removes the details that it cannot show.
+        /// </summary>
+        public NormalResult Normal(Field height, float rampWidth, float radius = 0f)
+        {
+            var n = Add(TexOp.Normal, height);
+            n.Data.i0 = new int4(ToPixels(radius), 0, 0, 0);
+            n.Data.f0 = new float4(rampWidth, 0, 0, 0);
+            return new NormalResult { X = Out(n, 0), Y = Out(n, 1), Z = Out(n, 2) };
+        }
+
         public Field Blend(Field a, Field b, BlendMode mode, float amount = 1f, Field mask = default, float bias = 0f)
         {
             var n = Add(TexOp.Blend, a, b, mask);
@@ -441,7 +464,28 @@ namespace TextureGen
             var n = Add(TexOp.Pack, red, green, blue, alpha);
             n.Data.i0 = new int4((int)format, 0, 0, 0);
             n.OutputIndex = Outputs.Count;
-            Outputs.Add(new TexOutput { Name = name, Format = format, NodeIndex = Nodes.Count - 1 });
+            Outputs.Add(new TexOutput { Name = name, Format = format, Linear = format == OutputFormat.R8, NodeIndex = Nodes.Count - 1 });
+        }
+
+        /// <summary>
+        /// Adds a normal map as a separate linear RGBA texture. The channels are normal * 0.5 + 0.5, with Y up.
+        /// </summary>
+        public void OutputNormal(string name, NormalResult normal)
+        {
+            Output(name, normal.X, normal.Y, normal.Z);
+            Nodes[Nodes.Count - 1].Data.i0.z = (int)PackMode.Normal;
+            Outputs[Outputs.Count - 1].Linear = true;
+        }
+
+        /// <summary>
+        /// Adds a grey sRGB texture that also contains its normal: red is the tone, green and blue are X and Y
+        /// of the normal. A shader then reads both with one sample, and both always use the same filter.
+        /// After the sRGB decode of the GPU: normal.xy = (sample.gb - <see cref="TexKernels.FlatNormal"/>) * 2.
+        /// </summary>
+        public void Output(string name, Field tone, NormalResult normal)
+        {
+            Output(name, tone, normal.X, normal.Y);
+            Nodes[Nodes.Count - 1].Data.i0.z = (int)PackMode.ToneAndNormal;
         }
 
         // ---- Compile ----

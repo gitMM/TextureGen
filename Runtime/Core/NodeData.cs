@@ -22,6 +22,18 @@ namespace TextureGen
         Pack,
         Clouds,
         Dots,
+        Normal,
+    }
+
+    /// <summary>How the Pack node writes its channels.</summary>
+    public enum PackMode
+    {
+        /// <summary>The fields are the bytes of the channels.</summary>
+        Color = 0,
+        /// <summary>All three fields are normal components from -1 to 1.</summary>
+        Normal = 1,
+        /// <summary>Red is a tone. Green and blue are normal components, coded for an sRGB texture.</summary>
+        ToneAndNormal = 2,
     }
 
     public enum NoiseMode

@@ -41,10 +41,11 @@ namespace TextureGen
         public int SourceWidth;
         public int SourceHeight;
         public int Channels;
+        public bool Normals;
 
         public void Execute()
         {
-            TexKernels.MipDown(Source, Destination, SourceWidth, SourceHeight, Channels);
+            TexKernels.MipDown(Source, Destination, SourceWidth, SourceHeight, Channels, Normals);
         }
     }
 
@@ -164,7 +165,7 @@ namespace TextureGen
                 {
                     TexOutput output = graph.Outputs[node.OutputIndex];
                     bool grey = output.Format == OutputFormat.R8;
-                    texture = new Texture2D(graph.Width, graph.Height, grey ? TextureFormat.R8 : TextureFormat.RGBA32, mipmaps, grey)
+                    texture = new Texture2D(graph.Width, graph.Height, grey ? TextureFormat.R8 : TextureFormat.RGBA32, mipmaps, output.Linear)
                     {
                         name = output.Name,
                         wrapMode = TextureWrapMode.Repeat,
@@ -205,6 +206,7 @@ namespace TextureGen
                             SourceWidth = width,
                             SourceHeight = height,
                             Channels = data.i0.x,
+                            Normals = data.i0.z == (int)PackMode.ToneAndNormal,
                         }.Schedule(handle);
                         width = math.max(1, width >> 1);
                         height = math.max(1, height >> 1);
